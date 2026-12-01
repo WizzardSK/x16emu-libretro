@@ -56,6 +56,11 @@ include:
   - project: 'libretro-infrastructure/ci-templates'
     file: '/tvos-arm64.yml'
 
+  ################################## CONSOLES ################################
+  # Nintendo Switch 2
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/libounce-make.yml'
+
 # Stages for building
 stages:
   - build-prepare
@@ -143,4 +148,11 @@ libretro-build-ios-arm64:
 libretro-build-tvos-arm64:
   extends:
     - .libretro-tvos-arm64-make-default
+    - .core-defs
+
+################################### CONSOLES #################################
+# Nintendo Switch 2
+libretro-build-libounce-aarch64:
+  extends:
+    - .libretro-libounce-make-aarch64
     - .core-defs

@@ -23,7 +23,24 @@ endif
 # given on the command line
 PLATFORM_FLAGS :=
 
-ifeq ($(platform),osx)
+ifeq ($(platform),libounce)
+  # Switch 2: a shared object turned into an NRO by elf2nro
+  include $(DEVKITPRO)/libounce/switch2_cpu.mk
+  override CC := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
+  override CXX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-g++
+  TARGET := $(TARGET_NAME)_libretro_libounce.nro
+  TARGET_ELF := $(TARGET:.nro=.elf)
+  fpic := $(SWITCH2_CPU) -mtp=soft -fPIC -ftls-model=initial-exec
+  PLATFORM_FLAGS += -D__SWITCH__ -D__SWITCH2__ -D_GNU_SOURCE -I$(DEVKITPRO)/libounce/include
+  # switch2vars.sh with OUNCE_SHARED=1 (the buildbot) has the specs in LDFLAGS
+  # already; given twice, the linker script is an error
+  SHARED := -shared $(if $(findstring switch_shared.specs,$(LDFLAGS)),,-specs=$(DEVKITPRO)/libounce/switch_shared.specs)
+  SHARED += -Wl,-soname,$(TARGET) -Wl,--version-script=$(abspath src/libretro/link.T) -Wl,-Bsymbolic
+  SHARED += -L$(DEVKITPRO)/portlibs/switch2/lib/shared
+  LIBS += -lm
+  # gzip-compressed SD images are an extra
+  HAVE_ZLIB ?= 0
+else ifeq ($(platform),osx)
   TARGET := $(TARGET_NAME)_libretro.dylib
   fpic := -fPIC
   SHARED := -dynamiclib
@@ -107,7 +124,14 @@ $(GENERATED)/git_rev.h:
 
 $(OBJECTS): $(GENERATED)/git_rev.h
 
-$(TARGET): $(OBJECTS)
+ifeq ($(platform),libounce)
+$(TARGET): $(TARGET_ELF)
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@
+else
+TARGET_ELF := $(TARGET)
+endif
+
+$(TARGET_ELF): $(OBJECTS)
 	$(CXX) $(fpic) $(PLATFORM_FLAGS) $(SHARED) -o $@ $(OBJECTS) $(LDFLAGS) $(LIBS)
 
 %.lo: %.c
@@ -117,7 +141,7 @@ $(TARGET): $(OBJECTS)
 	$(CXX) $(X16_CXXFLAGS) $(CXXFLAGS) -c -o $@ $<
 
 clean:
-	rm -f $(OBJECTS) $(TARGET)
+	rm -f $(OBJECTS) $(TARGET) $(TARGET_ELF)
 	rm -rf $(GENERATED)
 
 .PHONY: all clean
