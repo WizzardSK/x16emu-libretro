@@ -118,7 +118,68 @@ realpath(const char *path, char *resolved_path) {
 #define u8strncpy(A,B,C) strncpy((char *)A,(char *)B,C)
 #define u8strlen(A) strlen((char *)A)
 #define u8stat(A,B) stat((char *)A,B)
+#ifdef X16_CONTENT_FILE_H
+// A path only the frontend opens (Android's saf://, libretro/content_file.h)
+// has nothing realpath could resolve: it is normalised as text (".", "..",
+// doubled slashes after the scheme), and whether the file is there shows when
+// it is opened. Without this, the content's folder as fsroot ended the
+// process ("Failed to resolve argument to -fsroot").
+static char *
+frontend_realpath(const char *path, char *resolved_path)
+{
+	const char *rest;
+	char *out, *o;
+	size_t keep;
+
+	if (!content_path_has_scheme(path)) {
+		return realpath(path, resolved_path);
+	}
+	rest = strstr(path, "://") + 3;
+	if (*rest == '/') {
+		rest++;		// (an absolute path after the scheme keeps its slash)
+	}
+	keep = (size_t)(rest - path);
+	out = resolved_path ? resolved_path : malloc(strlen(path) + 2);
+	if (out == NULL) {
+		return NULL;
+	}
+	memcpy(out, path, keep);
+	o = out + keep;
+	while (*rest) {
+		const char *end = rest;
+		size_t len;
+		while (*end && *end != '/') {
+			end++;
+		}
+		len = (size_t)(end - rest);
+		if (len == 0 && o > out + keep) {
+			// a doubled slash
+		} else if (len == 1 && rest[0] == '.') {
+			// "."
+		} else if (len == 2 && rest[0] == '.' && rest[1] == '.') {
+			// "..": back to the previous separator, never into the scheme
+			while (o > out + keep && o[-1] != '/') {
+				o--;
+			}
+			if (o > out + keep + 1) {
+				o--;
+			}
+		} else {
+			if (o > out + keep && o[-1] != '/') {
+				*o++ = '/';
+			}
+			memcpy(o, rest, len);
+			o += len;
+		}
+		rest = *end ? end + 1 : end;
+	}
+	*o = 0;
+	return out;
+}
+#define u8realpath(A,B) (uint8_t *)frontend_realpath((char *)A,(char *)B)
+#else
 #define u8realpath(A,B) (uint8_t *)realpath((char *)A,(char *)B)
+#endif
 #define u8getcwd(A,B) (uint8_t *)getcwd((char *)A,B)
 
 // Prototypes for some of the static functions
