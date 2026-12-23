@@ -29,6 +29,7 @@ SOURCES_C := \
 	$(SRC)/iso_8859_15.c \
 	$(SRC)/midi.c \
 	$(SRC)/libretro/libretro.c \
+	$(SRC)/libretro/libretro_vfs.c \
 	$(SRC)/libretro/debugger_stub.c \
 	$(SRC)/extern/miniz/miniz.c
 SOURCES_CXX := \

@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "../content_file.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -51,7 +52,7 @@ typedef struct SDL_RWops { FILE *fp; } SDL_RWops;
 
 static inline SDL_RWops *SDL_RWFromFile(const char *file, const char *mode)
 {
-	FILE *fp = fopen(file, mode);
+	FILE *fp = content_fopen(file, mode);
 	SDL_RWops *rw;
 	if (!fp) return NULL;
 	rw = (SDL_RWops *)malloc(sizeof(*rw));
