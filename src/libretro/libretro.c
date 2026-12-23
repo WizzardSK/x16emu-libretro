@@ -20,6 +20,8 @@
 #include "miniz.h"
 
 #include "libretro.h"
+#include "libretro_vfs.h"
+#include "content_file.h"
 #include "../glue.h"
 #include "../audio.h"
 #include "../cartridge.h"
@@ -403,6 +405,9 @@ void
 retro_set_environment(retro_environment_t cb)
 {
 	environ_cb = cb;
+	// Content in a folder picked through Android's storage access (saf://)
+	// is read through RetroArch's VFS
+	x16_vfs_init(cb);
 
 	bool no_game = true;
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
@@ -476,7 +481,7 @@ queue_program(void)
 		return prg_file != NULL;
 	}
 	if (has_extension(content_path, "bas")) {
-		FILE *f = fopen(content_path, "rb");
+		FILE *f = content_fopen(content_path, "rb");
 		if (!f) {
 			return false;
 		}
@@ -552,7 +557,20 @@ extract_zip(const char *zip, const char *dest)
 {
 	struct stat st;
 	char stamp[64] = "", marker[PATH_MAX + 32], old[64] = "";
-	if (stat(zip, &st) == 0) {
+	// A ZIP only the frontend can open (saf://) is read from a stream; its
+	// size alone stands for it in the marker, the VFS gives no time
+	FILE *stream = NULL;
+	if (content_path_has_scheme(zip)) {
+		if (!(stream = content_fopen(zip, "rb")) || fseek(stream, 0, SEEK_END)) {
+			if (stream) {
+				fclose(stream);
+			}
+			log_cb(RETRO_LOG_ERROR, "[x16] cannot open %s\n", zip);
+			return false;
+		}
+		snprintf(stamp, sizeof(stamp), "%lld vfs", (long long)ftell(stream));
+		fseek(stream, 0, SEEK_SET);
+	} else if (stat(zip, &st) == 0) {
 		snprintf(stamp, sizeof(stamp), "%lld %lld", (long long)st.st_size, (long long)st.st_mtime);
 	}
 	snprintf(marker, sizeof(marker), "%s/.x16emu-zip", dest);
@@ -563,14 +581,20 @@ extract_zip(const char *zip, const char *dest)
 		fclose(m);
 		if (stamp[0] && !strcmp(old, stamp)) {
 			log_cb(RETRO_LOG_INFO, "[x16] using %s, extracted earlier\n", dest);
+			if (stream) {
+				fclose(stream);
+			}
 			return true;
 		}
 	}
 
 	mz_zip_archive za;
 	memset(&za, 0, sizeof(za));
-	if (!mz_zip_reader_init_file(&za, zip, 0)) {
+	if (stream ? !mz_zip_reader_init_cfile(&za, stream, 0, 0) : !mz_zip_reader_init_file(&za, zip, 0)) {
 		log_cb(RETRO_LOG_ERROR, "[x16] cannot open %s as a ZIP archive\n", zip);
+		if (stream) {
+			fclose(stream);
+		}
 		return false;
 	}
 	make_dirs(dest);
@@ -608,6 +632,9 @@ extract_zip(const char *zip, const char *dest)
 		}
 	}
 	mz_zip_reader_end(&za);
+	if (stream) {
+		fclose(stream);	// mz_zip_reader_end leaves a stream it was given open
+	}
 
 	if (ok && (m = fopen(marker, "wb"))) {
 		fputs(stamp, m);
